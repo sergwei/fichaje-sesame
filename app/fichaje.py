@@ -36,7 +36,7 @@ DIAS_CORTOS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 # vigilante del host (p. ej. una unidad systemd .path) hace el trabajo y contesta por su cuenta. El contenedor no
 # necesita acceso a Docker: solo puede pedir una de las acciones fijas de PETICIONES_VALIDAS.
 PETICIONES = os.environ.get("PETICIONES", "")
-PETICIONES_VALIDAS = {"actualizar-comprobar", "actualizar-aplicar", "cortes-informe"}
+PETICIONES_VALIDAS = {"actualizar-comprobar", "actualizar-aplicar", "cortes-informe", "web-estado", "web-publicar"}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("fichaje")
@@ -552,6 +552,8 @@ class Fichaje:
             self.cmd_actualizar(args)
         elif cmd == "/cortes":
             self.cmd_cortes()
+        elif cmd == "/web":
+            self.cmd_web(args)
         elif cmd in ("/ayuda", "/start"):
             self.tg.enviar("/hoy plan de hoy\n/semana lo registrado en Sesame esta semana\n/estado dentro o fuera en Sesame\n"
                            "/nofichar cancela lo que queda de hoy\n/reanudar deshace /nofichar\n"
@@ -559,6 +561,7 @@ class Fichaje:
                            "/quitar <fecha> vuelve a fichar ese día\n/libres días puestos con /libre"
                            + ("\n/actualizar mira si hay imágenes nuevas en el servidor\n/actualizar si las instala"
                               "\n/cortes cortes de internet de los últimos 30 días"
+                              "\n/web cambios de la web en staging pendientes de publicar\n/web publicar los pasa a producción"
                               if PETICIONES else ""))
 
     # Peticiones al servidor (opcional, ver PETICIONES)
@@ -588,6 +591,14 @@ class Fichaje:
             return
         self.tg.enviar("🐳 Instalando las actualizaciones; te aviso al terminar (puede tardar unos minutos)." if aplicar
                        else "🐳 Miro si hay actualizaciones…")
+
+    def cmd_web(self, args):
+        # El host contesta por su cuenta (lista de cambios, o el resultado de la publicación).
+        publicar = bool(args) and norm(args[0]) in ("publicar", "si", "ya")
+        if not self.peticion("web-publicar" if publicar else "web-estado"):
+            return
+        self.tg.enviar("🚀 Publico staging en producción; te aviso al terminar." if publicar
+                       else "🌐 Miro qué hay en staging pendiente de publicar…")
 
     # Días libres puestos por Telegram
 
