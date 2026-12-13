@@ -36,7 +36,11 @@ DIAS_CORTOS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 # vigilante del host (p. ej. una unidad systemd .path) hace el trabajo y contesta por su cuenta. El contenedor no
 # necesita acceso a Docker: solo puede pedir una de las acciones fijas de PETICIONES_VALIDAS.
 PETICIONES = os.environ.get("PETICIONES", "")
-PETICIONES_VALIDAS = {"actualizar-comprobar", "actualizar-aplicar", "cortes-informe", "web-estado", "web-publicar"}
+# Opcional (modo delegado): otro programa es el único que lee Telegram (p. ej. un bot con más funciones) y deja en esta
+# carpeta cada update del bot como un fichero .json. El fichaje los atiende igual que si vinieran de getUpdates y sigue
+# enviando sus mensajes directamente. Telegram solo permite un lector de getUpdates por bot: así pueden convivir.
+UPDATES = os.environ.get("UPDATES", "")
+PETICIONES_VALIDAS = {"actualizar-comprobar", "actualizar-aplicar", "cortes-informe"}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("fichaje")
@@ -474,6 +478,9 @@ class Fichaje:
     # Telegram entrante
 
     def atender(self, espera):
+        if UPDATES:
+            self.atender_carpeta(espera)
+            return
         if not self.tg.activo:
             time.sleep(espera)
             return
@@ -492,6 +499,42 @@ class Fichaje:
                 self.comando(u["message"])
         if updates:
             self.guardar()
+
+    def atender_carpeta(self, espera):
+        """Modo delegado (ver UPDATES): espera hasta `espera` segundos a que aparezcan updates en la carpeta."""
+        fin = time.monotonic() + espera
+        while True:
+            try:
+                ficheros = sorted(f for f in os.listdir(UPDATES) if f.endswith(".json"))
+            except OSError as e:
+                log.warning("No puedo leer la carpeta de updates %s: %s", UPDATES, e)
+                ficheros = []
+            if ficheros:
+                for nombre in ficheros:
+                    ruta = os.path.join(UPDATES, nombre)
+                    u = None
+                    try:
+                        with open(ruta) as f:
+                            u = json.load(f)
+                    except (OSError, ValueError) as e:
+                        log.warning("Update ilegible %s: %s", nombre, e)
+                    finally:
+                        try:
+                            os.remove(ruta)
+                        except OSError:
+                            pass
+                    if not isinstance(u, dict):
+                        continue
+                    if isinstance(u.get("callback_query"), dict):
+                        self.boton(u["callback_query"])
+                    elif isinstance(u.get("message"), dict):
+                        self.comando(u["message"])
+                self.guardar()
+                return
+            restante = fin - time.monotonic()
+            if restante <= 0:
+                return
+            time.sleep(min(1.0, restante))
 
     def boton(self, q):
         try:
@@ -552,8 +595,6 @@ class Fichaje:
             self.cmd_actualizar(args)
         elif cmd == "/cortes":
             self.cmd_cortes()
-        elif cmd == "/web":
-            self.cmd_web(args)
         elif cmd in ("/ayuda", "/start"):
             self.tg.enviar("/hoy plan de hoy\n/semana lo registrado en Sesame esta semana\n/estado dentro o fuera en Sesame\n"
                            "/nofichar cancela lo que queda de hoy\n/reanudar deshace /nofichar\n"
@@ -561,7 +602,6 @@ class Fichaje:
                            "/quitar <fecha> vuelve a fichar ese día\n/libres días puestos con /libre"
                            + ("\n/actualizar mira si hay imágenes nuevas en el servidor\n/actualizar si las instala"
                               "\n/cortes cortes de internet de los últimos 30 días"
-                              "\n/web cambios de la web en staging pendientes de publicar\n/web publicar los pasa a producción"
                               if PETICIONES else ""))
 
     # Peticiones al servidor (opcional, ver PETICIONES)
@@ -591,14 +631,6 @@ class Fichaje:
             return
         self.tg.enviar("🐳 Instalando las actualizaciones; te aviso al terminar (puede tardar unos minutos)." if aplicar
                        else "🐳 Miro si hay actualizaciones…")
-
-    def cmd_web(self, args):
-        # El host contesta por su cuenta (lista de cambios, o el resultado de la publicación).
-        publicar = bool(args) and norm(args[0]) in ("publicar", "si", "ya")
-        if not self.peticion("web-publicar" if publicar else "web-estado"):
-            return
-        self.tg.enviar("🚀 Publico staging en producción; te aviso al terminar." if publicar
-                       else "🌐 Miro qué hay en staging pendiente de publicar…")
 
     # Días libres puestos por Telegram
 

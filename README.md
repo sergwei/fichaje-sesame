@@ -26,7 +26,7 @@ servidor que esté siempre encendido (una Raspberry, un mini PC, un NAS…).
   Comandos: `/hoy`, `/semana`, `/estado`, `/nofichar`, `/reanudar`, y para días sueltos sin fichar
   `/libre <fecha> [motivo]` (2026-11-11, 11/11, mañana, miércoles…), `/quitar <fecha>` y `/libres`.
   Solo atiende al chat de `TELEGRAM_CHAT`; los días se guardan en `estado/` y se borran solos al pasar.
-- Opcional: `/actualizar` y `/actualizar si` para pedir al servidor que busque o instale imágenes nuevas de Docker (y `/cortes` para ver los cortes de internet que haya registrado el servidor, y `/web` y `/web publicar` para ver y publicar en producción los cambios de una web que estén en staging)
+- Opcional: `/actualizar` y `/actualizar si` para pedir al servidor que busque o instale imágenes nuevas de Docker (y `/cortes` para ver los cortes de internet que haya registrado el servidor)
   (ver [Peticiones al servidor](#peticiones-al-servidor-opcional)).
 - **Modo prueba** (por defecto): hace todo, pero en vez de fichar te dice lo que habría hecho.
 
@@ -135,15 +135,32 @@ detecta y te avisa por Telegram para que fiches a mano.
 
 [MIT](LICENSE)
 
+## Modo delegado: compartir el bot con otro programa (opcional)
+
+Telegram solo deja que **un** programa lea los mensajes de un bot (`getUpdates`). Si quieres usar el mismo bot para
+más cosas (por ejemplo, un bot propio con menús para tu servidor), ese otro programa puede ser el único lector y
+pasarle al fichaje lo suyo: con `UPDATES=/updates` (una carpeta montada), el fichaje deja de llamar a `getUpdates` y
+atiende cada fichero `.json` que aparezca allí, con el mismo formato que un update de Telegram (`message` o
+`callback_query`). Los procesa y los borra. Los mensajes los sigue enviando él directamente. El otro programa debe
+escribir cada fichero de forma atómica (primero con otro nombre, sin `.json`, y luego renombrarlo).
+
+```yaml
+services:
+  fichaje:
+    environment:
+      - UPDATES=/updates
+    volumes:
+      - /ruta/compartida/updates:/updates
+```
+
 ## Peticiones al servidor (opcional)
 
 Si el mismo bot te sirve para otras cosas del servidor, el contenedor puede **pedir** acciones al host sin tener
 acceso a Docker: con `PETICIONES=/peticiones` y esa carpeta montada, `/actualizar` deja en ella un fichero vacío
 `actualizar-comprobar`, `/actualizar si` uno `actualizar-aplicar` y `/cortes` uno `cortes-informe` (pedir al host la
-lista de cortes de internet). `/web` deja `web-estado` y `/web publicar` uno `web-publicar` (ver qué cambios de una web
-están en staging y pasarlos a producción). Solo se crean esos nombres fijos (el texto del mensaje nunca llega al host). En el host,
+lista de cortes de internet). Solo se crean esos nombres fijos (el texto del mensaje nunca llega al host). En el host,
 algo tiene que vigilar la carpeta, ejecutar la acción, borrar el fichero y contestar por Telegram; por ejemplo una
-unidad systemd `.path` por familia, con `PathExistsGlob=/ruta/peticiones/actualizar-*` (o `cortes-*`, `web-*`). Cada
+unidad systemd `.path` por familia, con `PathExistsGlob=/ruta/peticiones/actualizar-*` (o `cortes-*`). Cada
 vigilante debe tocar solo sus propios ficheros.
 
 Montaje con un `compose.override.yaml` (no se sube al repositorio):
