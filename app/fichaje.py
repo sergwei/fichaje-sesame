@@ -36,6 +36,10 @@ DIAS_CORTOS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 # vigilante del host (p. ej. una unidad systemd .path) hace el trabajo y contesta por su cuenta. El contenedor no
 # necesita acceso a Docker: solo puede pedir una de las acciones fijas de PETICIONES_VALIDAS.
 PETICIONES = os.environ.get("PETICIONES", "")
+# Opcional (modo delegado): otro programa es el único que lee Telegram (p. ej. un bot con más funciones) y deja en esta
+# carpeta cada update del bot como un fichero .json. El fichaje los atiende igual que si vinieran de getUpdates y sigue
+# enviando sus mensajes directamente. Telegram solo permite un lector de getUpdates por bot: así pueden convivir.
+UPDATES = os.environ.get("UPDATES", "")
 PETICIONES_VALIDAS = {"actualizar-comprobar", "actualizar-aplicar", "cortes-informe"}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -474,6 +478,9 @@ class Fichaje:
     # Telegram entrante
 
     def atender(self, espera):
+        if UPDATES:
+            self.atender_carpeta(espera)
+            return
         if not self.tg.activo:
             time.sleep(espera)
             return
@@ -492,6 +499,42 @@ class Fichaje:
                 self.comando(u["message"])
         if updates:
             self.guardar()
+
+    def atender_carpeta(self, espera):
+        """Modo delegado (ver UPDATES): espera hasta `espera` segundos a que aparezcan updates en la carpeta."""
+        fin = time.monotonic() + espera
+        while True:
+            try:
+                ficheros = sorted(f for f in os.listdir(UPDATES) if f.endswith(".json"))
+            except OSError as e:
+                log.warning("No puedo leer la carpeta de updates %s: %s", UPDATES, e)
+                ficheros = []
+            if ficheros:
+                for nombre in ficheros:
+                    ruta = os.path.join(UPDATES, nombre)
+                    u = None
+                    try:
+                        with open(ruta) as f:
+                            u = json.load(f)
+                    except (OSError, ValueError) as e:
+                        log.warning("Update ilegible %s: %s", nombre, e)
+                    finally:
+                        try:
+                            os.remove(ruta)
+                        except OSError:
+                            pass
+                    if not isinstance(u, dict):
+                        continue
+                    if isinstance(u.get("callback_query"), dict):
+                        self.boton(u["callback_query"])
+                    elif isinstance(u.get("message"), dict):
+                        self.comando(u["message"])
+                self.guardar()
+                return
+            restante = fin - time.monotonic()
+            if restante <= 0:
+                return
+            time.sleep(min(1.0, restante))
 
     def boton(self, q):
         try:

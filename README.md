@@ -135,6 +135,24 @@ detecta y te avisa por Telegram para que fiches a mano.
 
 [MIT](LICENSE)
 
+## Modo delegado: compartir el bot con otro programa (opcional)
+
+Telegram solo deja que **un** programa lea los mensajes de un bot (`getUpdates`). Si quieres usar el mismo bot para
+más cosas (por ejemplo, un bot propio con menús para tu servidor), ese otro programa puede ser el único lector y
+pasarle al fichaje lo suyo: con `UPDATES=/updates` (una carpeta montada), el fichaje deja de llamar a `getUpdates` y
+atiende cada fichero `.json` que aparezca allí, con el mismo formato que un update de Telegram (`message` o
+`callback_query`). Los procesa y los borra. Los mensajes los sigue enviando él directamente. El otro programa debe
+escribir cada fichero de forma atómica (primero con otro nombre, sin `.json`, y luego renombrarlo).
+
+```yaml
+services:
+  fichaje:
+    environment:
+      - UPDATES=/updates
+    volumes:
+      - /ruta/compartida/updates:/updates
+```
+
 ## Peticiones al servidor (opcional)
 
 Si el mismo bot te sirve para otras cosas del servidor, el contenedor puede **pedir** acciones al host sin tener
